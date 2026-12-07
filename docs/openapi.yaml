@@ -1,0 +1,1202 @@
+openapi: 3.0.3
+info:
+  title: Sistema de Préstamos Interbibliotecarios
+  version: 1.0.0
+  description: |
+    API REST del TP Integrador 2026 (Tema 1) — Desarrollo de Aplicaciones con Objetos, UTN FRC.
+
+    **Autenticación:** sesión por cookie. Inicie sesión con `POST /api/auth/login`; el navegador
+    envía la cookie `session` en los pedidos siguientes.
+
+    **Roles:** `ADMIN`, `BIBLIOTECARIO`, `LOGISTICA`. Cada operación indica qué roles la pueden usar.
+
+    **Errores:** siempre con el formato `{"error": {"codigo": "...", "mensaje": "..."}}`.
+    400 datos inválidos · 401 sin sesión · 403 rol sin permiso · 404 no existe ·
+    409 regla de negocio violada · 413 pedido de más de 64 KB · 500 error inesperado.
+
+    **Validación de tipos:** los ids deben ser enteros (no se truncan decimales), los booleanos
+    deben ser `true`/`false` de JSON y los textos tienen largo máximo (200 caracteres por defecto).
+servers:
+  - url: /api
+security:
+  - cookieSesion: []
+tags:
+  - name: Autenticación
+  - name: Usuarios
+  - name: Sedes
+  - name: Socios
+  - name: Catálogo
+  - name: Ejemplares
+  - name: Préstamos
+  - name: Reservas
+  - name: Remitos
+    description: Ciclo de vida del remito (patrón State) y trazabilidad.
+  - name: Multas
+  - name: Notificaciones
+    description: Avisos registrados por el patrón Observer (envío simulado).
+  - name: Reportes
+
+paths:
+  # ------------------------------------------------------------------ AUTENTICACIÓN
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Iniciar sesión
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: {type: string, example: bib_norte}
+                password: {type: string, format: password}
+      responses:
+        '200': {description: Sesión iniciada (se envía la cookie), content: {application/json: {schema: {$ref: '#/components/schemas/Sesion'}}}}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '401': {$ref: '#/components/responses/NoAutenticado'}
+  /auth/logout:
+    post:
+      tags: [Autenticación]
+      summary: Cerrar sesión
+      security: []
+      responses:
+        '204': {description: Sesión cerrada}
+  /auth/me:
+    get:
+      tags: [Autenticación]
+      summary: Usuario de la sesión actual
+      description: 'Roles: todos.'
+      responses:
+        '200': {description: Usuario actual, content: {application/json: {schema: {$ref: '#/components/schemas/Sesion'}}}}
+        '401': {$ref: '#/components/responses/NoAutenticado'}
+  /auth/password:
+    put:
+      tags: [Autenticación]
+      summary: Cambiar la contraseña propia
+      description: 'Roles: todos.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password_actual, password_nueva]
+              properties:
+                password_actual: {type: string, format: password}
+                password_nueva: {type: string, format: password, minLength: 6}
+      responses:
+        '204': {description: Contraseña actualizada}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '401': {$ref: '#/components/responses/NoAutenticado'}
+
+  # ----------------------------------------------------------------------- USUARIOS
+  /usuarios:
+    get:
+      tags: [Usuarios]
+      summary: Listar empleados con su usuario
+      description: 'Roles: ADMIN.'
+      responses:
+        '200': {description: Empleados, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Empleado'}}}}}
+        '401': {$ref: '#/components/responses/NoAutenticado'}
+        '403': {$ref: '#/components/responses/SinPermiso'}
+    post:
+      tags: [Usuarios]
+      summary: Crear un empleado y su usuario (en una transacción)
+      description: 'Roles: ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [legajo, nombre, apellido, rol, id_sede, username, password]
+              properties:
+                legajo: {type: string}
+                nombre: {type: string}
+                apellido: {type: string}
+                rol: {$ref: '#/components/schemas/Rol'}
+                id_sede: {type: integer}
+                username: {type: string}
+                password: {type: string, format: password, minLength: 6}
+      responses:
+        '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/Empleado'}}}}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '403': {$ref: '#/components/responses/SinPermiso'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /usuarios/{id_empleado}:
+    put:
+      tags: [Usuarios]
+      summary: Modificar un empleado, activarlo/desactivarlo o reiniciar su contraseña
+      description: 'Roles: ADMIN. Un administrador no puede desactivarse a sí mismo.'
+      parameters: [{$ref: '#/components/parameters/IdEmpleado'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: {type: string}
+                apellido: {type: string}
+                rol: {$ref: '#/components/schemas/Rol'}
+                id_sede: {type: integer}
+                activo: {type: boolean}
+                password: {type: string, format: password}
+      responses:
+        '200': {description: Actualizado, content: {application/json: {schema: {$ref: '#/components/schemas/Empleado'}}}}
+        '403': {$ref: '#/components/responses/SinPermiso'}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+
+  # -------------------------------------------------------------------------- SEDES
+  /sedes:
+    get:
+      tags: [Sedes]
+      summary: Listar sedes
+      description: 'Roles: todos.'
+      parameters:
+        - {name: estado, in: query, schema: {type: string, enum: [ACTIVA, BAJA]}}
+      responses:
+        '200': {description: Sedes, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Sede'}}}}}
+        '401': {$ref: '#/components/responses/NoAutenticado'}
+    post:
+      tags: [Sedes]
+      summary: Crear una sede
+      description: 'Roles: ADMIN. Nombre y email no se pueden repetir.'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SedeEntrada'}}}}
+      responses:
+        '201': {description: Creada, content: {application/json: {schema: {$ref: '#/components/schemas/Sede'}}}}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '403': {$ref: '#/components/responses/SinPermiso'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /sedes/{id_sede}:
+    parameters: [{$ref: '#/components/parameters/IdSede'}]
+    get:
+      tags: [Sedes]
+      summary: Obtener una sede con sus horarios
+      description: 'Roles: todos.'
+      responses:
+        '200': {description: Sede, content: {application/json: {schema: {$ref: '#/components/schemas/Sede'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+    put:
+      tags: [Sedes]
+      summary: Modificar una sede activa
+      description: 'Roles: ADMIN.'
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SedeEntrada'}}}}
+      responses:
+        '200': {description: Actualizada, content: {application/json: {schema: {$ref: '#/components/schemas/Sede'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /sedes/{id_sede}/baja:
+    post:
+      tags: [Sedes]
+      summary: Dar de baja una sede (baja lógica)
+      description: |
+        Roles: ADMIN. No se permite (409 SEDE_CON_OPERACIONES_ABIERTAS) si la sede tiene préstamos o
+        remitos en curso, reservas activas para retirar allí, ejemplares de otras sedes que deben volver,
+        o ejemplares propios que están en otra sede.
+      parameters: [{$ref: '#/components/parameters/IdSede'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [motivo], properties: {motivo: {type: string}}}
+      responses:
+        '200': {description: Sede dada de baja, content: {application/json: {schema: {$ref: '#/components/schemas/Sede'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /sedes/{id_sede}/horarios:
+    parameters: [{$ref: '#/components/parameters/IdSede'}]
+    get:
+      tags: [Sedes]
+      summary: Horarios de la sede
+      description: 'Roles: todos.'
+      responses:
+        '200': {description: Horarios, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Horario'}}}}}
+    post:
+      tags: [Sedes]
+      summary: Agregar una franja horaria
+      description: 'Roles: ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dia_semana, hora_apertura, hora_cierre]
+              properties:
+                dia_semana: {type: string, enum: [LUN, MAR, MIE, JUE, VIE, SAB, DOM]}
+                hora_apertura: {type: string, example: '08:00'}
+                hora_cierre: {type: string, example: '20:00'}
+      responses:
+        '201': {description: Horarios actualizados, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Horario'}}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /sedes/{id_sede}/horarios/{id_horario}:
+    delete:
+      tags: [Sedes]
+      summary: Eliminar una franja horaria
+      description: 'Roles: ADMIN.'
+      parameters:
+        - {$ref: '#/components/parameters/IdSede'}
+        - {name: id_horario, in: path, required: true, schema: {type: integer}}
+      responses:
+        '200': {description: Horarios restantes, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Horario'}}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+
+  # ------------------------------------------------------------------------- SOCIOS
+  /socios:
+    get:
+      tags: [Socios]
+      summary: Listar socios
+      description: 'Roles: todos. Busca por nombre, apellido, documento, número de socio o email.'
+      parameters:
+        - {name: texto, in: query, schema: {type: string}}
+        - {name: estado, in: query, schema: {type: string, enum: [HABILITADO, INHABILITADO, BAJA]}}
+      responses:
+        '200': {description: Socios, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Socio'}}}}}
+    post:
+      tags: [Socios]
+      summary: Dar de alta un socio (el número de socio se genera)
+      description: 'Roles: ADMIN, BIBLIOTECARIO. Documento y email no se pueden repetir.'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SocioEntrada'}}}}
+      responses:
+        '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/Socio'}}}}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /socios/{id_socio}:
+    parameters: [{$ref: '#/components/parameters/IdSocio'}]
+    get:
+      tags: [Socios]
+      summary: Obtener un socio con sus inhabilitaciones
+      description: 'Roles: todos. Incluye `puede_operar` e `inhabilitacion_vigente`.'
+      responses:
+        '200': {description: Socio, content: {application/json: {schema: {$ref: '#/components/schemas/Socio'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+    put:
+      tags: [Socios]
+      summary: Modificar un socio
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/SocioEntrada'}}}}
+      responses:
+        '200': {description: Actualizado, content: {application/json: {schema: {$ref: '#/components/schemas/Socio'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /socios/{id_socio}/inhabilitaciones:
+    post:
+      tags: [Socios]
+      summary: Inhabilitar un socio
+      description: 'Roles: ADMIN, BIBLIOTECARIO. Sin `fecha_hasta`, la sanción es por tiempo indeterminado.'
+      parameters: [{$ref: '#/components/parameters/IdSocio'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                motivo: {type: string, enum: [ATRASO, DANIO, EXTRAVIO, MULTA_IMPAGA, ADMINISTRATIVO], default: ADMINISTRATIVO}
+                fecha_hasta: {type: string, format: date}
+                observaciones: {type: string}
+      responses:
+        '201': {description: Socio inhabilitado, content: {application/json: {schema: {$ref: '#/components/schemas/Socio'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /socios/{id_socio}/rehabilitar:
+    post:
+      tags: [Socios]
+      summary: Levantar las sanciones vigentes
+      description: 'Roles: ADMIN, BIBLIOTECARIO. Se registra la fecha de levantamiento y se conserva el período original.'
+      parameters: [{$ref: '#/components/parameters/IdSocio'}]
+      responses:
+        '200': {description: Socio habilitado, content: {application/json: {schema: {$ref: '#/components/schemas/Socio'}}}}
+  /socios/{id_socio}/historial-lecturas:
+    get:
+      tags: [Socios]
+      summary: Historial de lecturas (préstamos devueltos)
+      description: 'Roles: todos.'
+      parameters: [{$ref: '#/components/parameters/IdSocio'}]
+      responses:
+        '200':
+          description: Lecturas
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    nro_prestamo: {type: string}
+                    titulo: {type: string}
+                    autores: {type: string}
+                    fecha_entrega_socio: {type: string}
+                    fecha_devolucion: {type: string}
+
+  # ----------------------------------------------------------------------- CATÁLOGO
+  /libros:
+    get:
+      tags: [Catálogo]
+      summary: Listar libros
+      description: 'Roles: todos. `texto` busca en título, ISBN y autores.'
+      parameters:
+        - {name: texto, in: query, schema: {type: string}}
+        - {name: id_categoria, in: query, schema: {type: integer}}
+      responses:
+        '200': {description: Libros, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Libro'}}}}}
+    post:
+      tags: [Catálogo]
+      summary: Crear un libro (al menos un autor)
+      description: 'Roles: ADMIN, BIBLIOTECARIO. El ISBN se normaliza sin guiones para evitar duplicados.'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/LibroEntrada'}}}}
+      responses:
+        '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/Libro'}}}}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /libros/{id_libro}:
+    parameters: [{name: id_libro, in: path, required: true, schema: {type: integer}}]
+    get:
+      tags: [Catálogo]
+      summary: Obtener un libro con sus autores
+      description: 'Roles: todos.'
+      responses:
+        '200': {description: Libro, content: {application/json: {schema: {$ref: '#/components/schemas/Libro'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+    put:
+      tags: [Catálogo]
+      summary: Modificar un libro (si se envía `autores`, reemplaza la lista)
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/LibroEntrada'}}}}
+      responses:
+        '200': {description: Actualizado, content: {application/json: {schema: {$ref: '#/components/schemas/Libro'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /autores:
+    get:
+      tags: [Catálogo]
+      summary: Listar autores
+      responses:
+        '200': {description: Autores, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Autor'}}}}}
+    post:
+      tags: [Catálogo]
+      summary: Crear un autor
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Autor'}}}}
+      responses:
+        '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/Autor'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /autores/{id}:
+    put:
+      tags: [Catálogo]
+      summary: Modificar un autor
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/Autor'}}}}
+      responses:
+        '200': {description: Actualizado, content: {application/json: {schema: {$ref: '#/components/schemas/Autor'}}}}
+  /editoriales:
+    get:
+      tags: [Catálogo]
+      summary: Listar editoriales
+      responses:
+        '200': {description: Editoriales, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Editorial'}}}}}
+    post:
+      tags: [Catálogo]
+      summary: Crear una editorial
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Editorial'}}}}
+      responses:
+        '201': {description: Creada, content: {application/json: {schema: {$ref: '#/components/schemas/Editorial'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /editoriales/{id}:
+    put:
+      tags: [Catálogo]
+      summary: Modificar una editorial
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/Editorial'}}}}
+      responses:
+        '200': {description: Actualizada, content: {application/json: {schema: {$ref: '#/components/schemas/Editorial'}}}}
+  /categorias:
+    get:
+      tags: [Catálogo]
+      summary: Listar categorías
+      responses:
+        '200': {description: Categorías, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Categoria'}}}}}
+    post:
+      tags: [Catálogo]
+      summary: Crear una categoría
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Categoria'}}}}
+      responses:
+        '201': {description: Creada, content: {application/json: {schema: {$ref: '#/components/schemas/Categoria'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /categorias/{id}:
+    put:
+      tags: [Catálogo]
+      summary: Modificar una categoría
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/Categoria'}}}}
+      responses:
+        '200': {description: Actualizada, content: {application/json: {schema: {$ref: '#/components/schemas/Categoria'}}}}
+
+  # --------------------------------------------------------------------- EJEMPLARES
+  /ejemplares:
+    get:
+      tags: [Ejemplares]
+      summary: Listar ejemplares
+      description: 'Roles: todos.'
+      parameters:
+        - {name: id_libro, in: query, schema: {type: integer}}
+        - {name: id_sede, in: query, schema: {type: integer}, description: Sede propietaria o actual}
+        - {name: estado, in: query, schema: {$ref: '#/components/schemas/EstadoEjemplar'}}
+        - {name: texto, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Ejemplares, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Ejemplar'}}}}}
+    post:
+      tags: [Ejemplares]
+      summary: Dar de alta un ejemplar en inventario
+      description: 'Roles: ADMIN, BIBLIOTECARIO. Si no se indica sede, se usa la del empleado. La sede debe estar activa.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [codigo_inventario, id_libro]
+              properties:
+                codigo_inventario: {type: string, example: CEN-001-3}
+                id_libro: {type: integer}
+                id_sede_propietaria: {type: integer}
+                estado_fisico: {type: string, enum: [BUENO, REGULAR], default: BUENO}
+      responses:
+        '201': {description: Creado, content: {application/json: {schema: {$ref: '#/components/schemas/Ejemplar'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /ejemplares/{id_ejemplar}:
+    get:
+      tags: [Ejemplares]
+      summary: Obtener un ejemplar con su historial de estados
+      description: 'Roles: todos.'
+      parameters: [{$ref: '#/components/parameters/IdEjemplar'}]
+      responses:
+        '200': {description: Ejemplar, content: {application/json: {schema: {$ref: '#/components/schemas/Ejemplar'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+  /ejemplares/{id_ejemplar}/estado:
+    post:
+      tags: [Ejemplares]
+      summary: Cambio manual de estado (reparación, baja o reaparición)
+      description: |
+        Roles: ADMIN, BIBLIOTECARIO.
+        DISPONIBLE→EN_REPARACION; EN_REPARACION/EXTRAVIADO→DISPONIBLE (si está fuera de su sede queda
+        PENDIENTE_RETORNO); DISPONIBLE/EN_REPARACION/EXTRAVIADO→BAJA.
+      parameters: [{$ref: '#/components/parameters/IdEjemplar'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado]
+              properties:
+                estado: {type: string, enum: [EN_REPARACION, DISPONIBLE, BAJA]}
+                estado_fisico: {type: string, enum: [BUENO, REGULAR, DANIADO, DESTRUIDO]}
+                motivo: {type: string}
+      responses:
+        '200': {description: Ejemplar actualizado, content: {application/json: {schema: {$ref: '#/components/schemas/Ejemplar'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /disponibilidad:
+    get:
+      tags: [Ejemplares]
+      summary: Consultar disponibilidad por libro y sede
+      description: 'Roles: todos. Disponible = DISPONIBLE, en su sede propietaria y con la sede activa.'
+      parameters:
+        - {name: id_libro, in: query, schema: {type: integer}}
+        - {name: id_sede, in: query, schema: {type: integer}}
+      responses:
+        '200':
+          description: Disponibilidad
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id_libro: {type: integer}
+                    titulo: {type: string}
+                    sede: {type: string}
+                    total: {type: integer}
+                    disponibles: {type: integer}
+                    prestados: {type: integer}
+                    reservados: {type: integer}
+                    fuera_de_sede: {type: integer}
+                    no_utilizables: {type: integer}
+
+  # ---------------------------------------------------------------------- PRÉSTAMOS
+  /prestamos:
+    get:
+      tags: [Préstamos]
+      summary: Listar préstamos
+      description: 'Roles: todos. `estado=ABIERTOS` devuelve los que no terminaron.'
+      parameters:
+        - {name: estado, in: query, schema: {type: string}}
+        - {name: tipo, in: query, schema: {type: string, enum: [LOCAL, INTERBIBLIOTECARIO]}}
+        - {name: id_socio, in: query, schema: {type: integer}}
+        - {name: id_sede, in: query, schema: {type: integer}}
+        - {name: texto, in: query, schema: {type: string}}
+      responses:
+        '200': {description: Préstamos, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Prestamo'}}}}}
+    post:
+      tags: [Préstamos]
+      summary: Registrar una solicitud de préstamo local o interbibliotecario
+      description: |
+        Roles: BIBLIOTECARIO. El origen es la sede propietaria del ejemplar; el destino, por defecto,
+        la sede del empleado. Si origen = destino el préstamo es LOCAL, si no INTERBIBLIOTECARIO.
+        Valida: socio habilitado (SOCIO_INHABILITADO), ejemplar disponible (EJEMPLAR_NO_DISPONIBLE),
+        ejemplar de la sede de origen (EJEMPLAR_NO_PERTENECE_A_SEDE, EJEMPLAR_FUERA_DE_SEDE) y sedes
+        activas (SEDE_DADA_DE_BAJA).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_socio]
+              properties:
+                id_socio: {type: integer}
+                id_ejemplar: {type: integer, description: Obligatorio si no se envía id_reserva}
+                id_reserva: {type: integer, description: Reserva ASIGNADA del socio}
+                id_sede_origen: {type: integer, description: Opcional; debe coincidir con la sede del ejemplar}
+                id_sede_destino: {type: integer}
+                entregar_ahora: {type: boolean, description: Solo préstamos locales}
+      responses:
+        '201': {description: Registrado, content: {application/json: {schema: {$ref: '#/components/schemas/Prestamo'}}}}
+        '400': {$ref: '#/components/responses/DatosInvalidos'}
+        '403': {$ref: '#/components/responses/SinPermiso'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /prestamos/{id_prestamo}:
+    get:
+      tags: [Préstamos]
+      summary: Obtener un préstamo con devolución y multas
+      description: 'Roles: todos.'
+      parameters: [{$ref: '#/components/parameters/IdPrestamo'}]
+      responses:
+        '200': {description: Préstamo, content: {application/json: {schema: {$ref: '#/components/schemas/Prestamo'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+  /prestamos/{id_prestamo}/entregar:
+    post:
+      tags: [Préstamos]
+      summary: Entregar el ejemplar al socio (fija la fecha de vencimiento)
+      description: |
+        Roles: BIBLIOTECARIO **de la sede de retiro** (si no, 409 SEDE_INCORRECTA).
+        Local: desde SOLICITADO. Interbibliotecario: desde LISTO_PARA_RETIRO.
+      parameters: [{$ref: '#/components/parameters/IdPrestamo'}]
+      responses:
+        '200': {description: Préstamo activo, content: {application/json: {schema: {$ref: '#/components/schemas/Prestamo'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /prestamos/{id_prestamo}/cancelar:
+    post:
+      tags: [Préstamos]
+      summary: Cancelar un préstamo SOLICITADO o LISTO_PARA_RETIRO
+      description: |
+        Roles: BIBLIOTECARIO. SOLICITADO: el ejemplar vuelve a DISPONIBLE. LISTO_PARA_RETIRO: el
+        ejemplar queda PENDIENTE_RETORNO en la sede destino y se notifica PRESTAMO_CANCELADO al socio.
+        Si el socio no retira en `DIAS_RETIRO_PRESTAMO` días, el proceso de vencimientos lo cancela solo.
+      parameters: [{$ref: '#/components/parameters/IdPrestamo'}]
+      responses:
+        '200': {description: Préstamo cancelado, content: {application/json: {schema: {$ref: '#/components/schemas/Prestamo'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /prestamos/{id_prestamo}/devolucion:
+    post:
+      tags: [Préstamos]
+      summary: Registrar la devolución y el estado físico del material
+      description: |
+        Roles: BIBLIOTECARIO. Calcula los días de atraso y genera las multas con el patrón Strategy
+        (atraso, daño, extravío). Si se devuelve en otra sede, el ejemplar queda PENDIENTE_RETORNO.
+      parameters: [{$ref: '#/components/parameters/IdPrestamo'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado_fisico_devuelto]
+              properties:
+                estado_fisico_devuelto: {type: string, enum: [BUENO, REGULAR, DANIADO, DESTRUIDO]}
+                id_sede_recepcion:
+                  type: integer
+                  description: Opcional. La devolución se registra siempre en la sede del empleado; si se envía otra, 409 SEDE_INCORRECTA.
+                observaciones: {type: string, maxLength: 500}
+      responses:
+        '201': {description: Devolución registrada, content: {application/json: {schema: {$ref: '#/components/schemas/Devolucion'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /devoluciones:
+    get:
+      tags: [Préstamos]
+      summary: Listar devoluciones
+      parameters:
+        - {name: id_sede, in: query, schema: {type: integer}}
+      responses:
+        '200': {description: Devoluciones, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Devolucion'}}}}}
+
+  # ----------------------------------------------------------------------- RESERVAS
+  /reservas:
+    get:
+      tags: [Reservas]
+      summary: Listar reservas
+      parameters:
+        - {name: estado, in: query, schema: {type: string, enum: [PENDIENTE, ASIGNADA, CUMPLIDA, CANCELADA, EXPIRADA]}}
+        - {name: id_socio, in: query, schema: {type: integer}}
+        - {name: id_sede, in: query, schema: {type: integer}}
+      responses:
+        '200': {description: Reservas, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Reserva'}}}}}
+    post:
+      tags: [Reservas]
+      summary: Reservar un libro (cola de espera)
+      description: |
+        Roles: BIBLIOTECARIO. Si hay un ejemplar disponible se asigna en el acto y se notifica
+        RESERVA_DISPONIBLE; si no, queda PENDIENTE. Un socio no puede tener dos reservas activas del
+        mismo libro (RESERVA_DUPLICADA).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_socio, id_libro]
+              properties:
+                id_socio: {type: integer}
+                id_libro: {type: integer}
+                id_sede_retiro: {type: integer}
+      responses:
+        '201': {description: Reserva creada, content: {application/json: {schema: {$ref: '#/components/schemas/Reserva'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /reservas/{id_reserva}:
+    get:
+      tags: [Reservas]
+      summary: Obtener una reserva
+      parameters: [{name: id_reserva, in: path, required: true, schema: {type: integer}}]
+      responses:
+        '200': {description: Reserva, content: {application/json: {schema: {$ref: '#/components/schemas/Reserva'}}}}
+  /reservas/{id_reserva}/cancelar:
+    post:
+      tags: [Reservas]
+      summary: Cancelar una reserva (libera el ejemplar asignado)
+      description: 'Roles: BIBLIOTECARIO.'
+      parameters: [{name: id_reserva, in: path, required: true, schema: {type: integer}}]
+      responses:
+        '200': {description: Reserva cancelada, content: {application/json: {schema: {$ref: '#/components/schemas/Reserva'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+
+  # ------------------------------------------------------------------------ REMITOS
+  /remitos:
+    get:
+      tags: [Remitos]
+      summary: Listar remitos
+      parameters:
+        - {name: estado, in: query, schema: {type: string}, description: Un estado o ABIERTOS}
+        - {name: tipo, in: query, schema: {type: string, enum: [ENVIO, RETORNO]}}
+        - {name: id_sede, in: query, schema: {type: integer}}
+      responses:
+        '200': {description: Remitos, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Remito'}}}}}
+    post:
+      tags: [Remitos]
+      summary: Generar un remito (estado GENERADO)
+      description: |
+        Roles: LOGISTICA de la sede de origen.
+        ENVIO: agrupa préstamos interbibliotecarios SOLICITADOS de la misma ruta.
+        RETORNO: agrupa ejemplares PENDIENTE_RETORNO que vuelven a su sede.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_sede_destino]
+              properties:
+                tipo: {type: string, enum: [ENVIO, RETORNO], default: ENVIO}
+                id_sede_destino: {type: integer}
+                prestamos: {type: array, items: {type: integer}, description: Obligatorio en ENVIO}
+                ejemplares: {type: array, items: {type: integer}, description: Obligatorio en RETORNO}
+                transportista: {type: string}
+                observaciones: {type: string}
+      responses:
+        '201': {description: Remito generado, content: {application/json: {schema: {$ref: '#/components/schemas/Remito'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /remitos/{id_remito}:
+    get:
+      tags: [Remitos]
+      summary: Obtener un remito con detalles e historial
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      responses:
+        '200': {description: Remito, content: {application/json: {schema: {$ref: '#/components/schemas/Remito'}}}}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+  /remitos/{id_remito}/historial:
+    get:
+      tags: [Remitos]
+      summary: Trazabilidad del remito (historial inmutable de estados)
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      responses:
+        '200': {description: Historial, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/HistorialRemito'}}}}}
+  /remitos/{id_remito}/empaquetar:
+    post:
+      tags: [Remitos]
+      summary: GENERADO → EMPAQUETADO
+      description: 'Roles: LOGISTICA de la sede de origen.'
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      requestBody: {$ref: '#/components/requestBodies/Observacion'}
+      # Ancla YAML: las demás operaciones del remito reutilizan estas respuestas.
+      responses: &respuestasRemito
+        '200': {description: Remito actualizado, content: {application/json: {schema: {$ref: '#/components/schemas/Remito'}}}}
+        '403': {$ref: '#/components/responses/SinPermiso'}
+        '404': {$ref: '#/components/responses/NoEncontrado'}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+  /remitos/{id_remito}/despachar:
+    post:
+      tags: [Remitos]
+      summary: EMPAQUETADO → DESPACHADO (ejemplares en tránsito)
+      description: 'Roles: LOGISTICA de la sede de origen. Ambas sedes deben estar activas.'
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      requestBody: {$ref: '#/components/requestBodies/Observacion'}
+      responses: *respuestasRemito
+  /remitos/{id_remito}/arribar:
+    post:
+      tags: [Remitos]
+      summary: DESPACHADO → ARRIBADO
+      description: 'Roles: LOGISTICA de la sede de destino.'
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      requestBody: {$ref: '#/components/requestBodies/Observacion'}
+      responses: *respuestasRemito
+  /remitos/{id_remito}/recibir:
+    post:
+      tags: [Remitos]
+      summary: ARRIBADO → RECIBIDO_CONFORME o RECIBIDO_CON_INCIDENCIAS
+      description: |
+        Roles: LOGISTICA de la sede de destino. Revisión de recepción por ejemplar: los detalles no
+        enviados se toman como CONFORME. Un préstamo recibido conforme pasa a LISTO_PARA_RETIRO y se
+        notifica al socio (Observer).
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                observacion: {type: string}
+                recepciones:
+                  type: array
+                  items:
+                    type: object
+                    required: [id_detalle]
+                    properties:
+                      id_detalle: {type: integer}
+                      estado_recepcion: {type: string, enum: [CONFORME, DANIADO, EXTRAVIADO, DESTRUIDO], default: CONFORME}
+                      observaciones: {type: string}
+      responses: *respuestasRemito
+  /remitos/{id_remito}/anular:
+    post:
+      tags: [Remitos]
+      summary: GENERADO/EMPAQUETADO → ANULADO
+      description: 'Roles: LOGISTICA de la sede de origen. Los préstamos vuelven a SOLICITADO.'
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      requestBody: {$ref: '#/components/requestBodies/Observacion'}
+      responses: *respuestasRemito
+  /remitos/{id_remito}/extraviar:
+    post:
+      tags: [Remitos]
+      summary: DESPACHADO → EXTRAVIADO
+      description: 'Roles: LOGISTICA de la sede de origen. Ejemplares EXTRAVIADO y préstamos CANCELADO.'
+      parameters: [{$ref: '#/components/parameters/IdRemito'}]
+      requestBody: {$ref: '#/components/requestBodies/Observacion'}
+      responses: *respuestasRemito
+
+  # -------------------------------------------------------------------------- MULTAS
+  /multas:
+    get:
+      tags: [Multas]
+      summary: Listar multas
+      parameters:
+        - {name: id_socio, in: query, schema: {type: integer}}
+        - {name: estado, in: query, schema: {type: string, enum: [PENDIENTE, PAGADA, ANULADA]}}
+      responses:
+        '200': {description: Multas, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Multa'}}}}}
+  /multas/{id_multa}/pagar:
+    post:
+      tags: [Multas]
+      summary: Registrar el pago de una multa pendiente
+      description: 'Roles: BIBLIOTECARIO.'
+      parameters: [{name: id_multa, in: path, required: true, schema: {type: integer}}]
+      responses:
+        '200': {description: Multa pagada, content: {application/json: {schema: {$ref: '#/components/schemas/Multa'}}}}
+        '409': {$ref: '#/components/responses/ReglaNegocio'}
+
+  # ------------------------------------------------------------------ NOTIFICACIONES
+  /notificaciones:
+    get:
+      tags: [Notificaciones]
+      summary: Listar notificaciones emitidas
+      parameters:
+        - {name: id_socio, in: query, schema: {type: integer}}
+        - {name: tipo, in: query, schema: {type: string, enum: [VENCIMIENTO_PROXIMO, VENCIDO, RESERVA_DISPONIBLE, LISTO_PARA_RETIRO, MULTA, PRESTAMO_CANCELADO]}}
+      responses:
+        '200': {description: Notificaciones, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Notificacion'}}}}}
+
+  # ------------------------------------------------------------------------ REPORTES
+  /reportes/prestamos-activos:
+    get:
+      tags: [Reportes]
+      summary: 1. Préstamos activos y material en tránsito
+      description: 'Roles: ADMIN, BIBLIOTECARIO.'
+      parameters: [{name: id_sede, in: query, schema: {type: integer}}]
+      responses:
+        '200': {description: Reporte, content: {application/json: {schema: {type: object}}}}
+  /reportes/vencidos-multas:
+    get:
+      tags: [Reportes]
+      summary: 2. Préstamos vencidos y multas acumuladas
+      description: 'Roles: ADMIN, BIBLIOTECARIO. La multa estimada se calcula con la estrategia MultaPorAtraso.'
+      parameters: [{name: id_sede, in: query, schema: {type: integer}}]
+      responses:
+        '200': {description: Reporte, content: {application/json: {schema: {type: object}}}}
+  /reportes/envios-incidencias:
+    get:
+      tags: [Reportes]
+      summary: 3. Tasa de envíos exitosos e incidencias
+      description: 'Roles: ADMIN, LOGISTICA. Período opcional por fecha de emisión del remito.'
+      parameters:
+        - {name: desde, in: query, schema: {type: string, format: date}}
+        - {name: hasta, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Reporte, content: {application/json: {schema: {type: object}}}}
+  /reportes/movimiento-sedes:
+    get:
+      tags: [Reportes]
+      summary: 4. Movimiento entre sedes y tiempo promedio de tránsito
+      description: 'Roles: ADMIN, LOGISTICA. El tiempo de tránsito sale del historial (DESPACHADO → ARRIBADO).'
+      parameters:
+        - {name: desde, in: query, schema: {type: string, format: date}}
+        - {name: hasta, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Reporte, content: {application/json: {schema: {type: object}}}}
+  /vencimientos/procesar:
+    post:
+      tags: [Reportes]
+      summary: Procesar vencimientos (también corre al iniciar el servidor)
+      description: |
+        Roles: ADMIN, BIBLIOTECARIO. Marca préstamos vencidos, avisa los próximos a vencer, expira
+        reservas no retiradas y rehabilita socios cuyas sanciones terminaron.
+      responses:
+        '200':
+          description: Resumen del proceso
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  prestamos_vencidos: {type: integer}
+                  avisos_por_vencer: {type: integer}
+                  reservas_expiradas: {type: integer}
+                  prestamos_no_retirados: {type: integer, description: Préstamos LISTO_PARA_RETIRO cancelados por no retirarse a tiempo}
+                  socios_rehabilitados: {type: integer}
+                  notificaciones_emitidas: {type: integer}
+
+components:
+  securitySchemes:
+    cookieSesion:
+      type: apiKey
+      in: cookie
+      name: session
+
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: integer}}
+    IdSede: {name: id_sede, in: path, required: true, schema: {type: integer}}
+    IdEmpleado: {name: id_empleado, in: path, required: true, schema: {type: integer}}
+    IdSocio: {name: id_socio, in: path, required: true, schema: {type: integer}}
+    IdEjemplar: {name: id_ejemplar, in: path, required: true, schema: {type: integer}}
+    IdPrestamo: {name: id_prestamo, in: path, required: true, schema: {type: integer}}
+    IdRemito: {name: id_remito, in: path, required: true, schema: {type: integer}}
+
+  requestBodies:
+    Observacion:
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              observacion: {type: string, description: Queda registrada en el historial}
+
+  responses:
+    DatosInvalidos:
+      description: Datos inválidos (400)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NoAutenticado:
+      description: Sin sesión o credenciales incorrectas (401)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    SinPermiso:
+      description: El rol no tiene permiso (403)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    NoEncontrado:
+      description: No existe (404)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    ReglaNegocio:
+      description: Regla de negocio violada o registro duplicado (409)
+      content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            codigo: {type: string, example: SOCIO_INHABILITADO}
+            mensaje: {type: string, example: El socio S-000003 tiene una inhabilitación vigente}
+    Rol:
+      type: string
+      enum: [ADMIN, BIBLIOTECARIO, LOGISTICA]
+    Sesion:
+      type: object
+      properties:
+        id_usuario: {type: integer}
+        username: {type: string}
+        id_empleado: {type: integer}
+        nombre: {type: string}
+        apellido: {type: string}
+        rol: {$ref: '#/components/schemas/Rol'}
+        id_sede: {type: integer}
+        sede: {type: string}
+    Empleado:
+      type: object
+      properties:
+        id_empleado: {type: integer}
+        legajo: {type: string}
+        nombre: {type: string}
+        apellido: {type: string}
+        rol: {$ref: '#/components/schemas/Rol'}
+        id_sede: {type: integer}
+        sede: {type: string}
+        activo: {type: boolean}
+        id_usuario: {type: integer}
+        username: {type: string}
+        usuario_activo: {type: boolean}
+    SedeEntrada:
+      type: object
+      required: [nombre, calle, numero, localidad, provincia, telefono, email]
+      properties:
+        nombre: {type: string}
+        calle: {type: string}
+        numero: {type: string}
+        localidad: {type: string}
+        provincia: {type: string}
+        codigo_postal: {type: string}
+        telefono: {type: string}
+        email: {type: string, format: email}
+    Sede:
+      allOf:
+        - $ref: '#/components/schemas/SedeEntrada'
+        - type: object
+          properties:
+            id_sede: {type: integer}
+            estado: {type: string, enum: [ACTIVA, BAJA]}
+            fecha_alta: {type: string, format: date}
+            fecha_baja: {type: string, format: date, nullable: true}
+            motivo_baja: {type: string, nullable: true}
+            horarios: {type: array, items: {$ref: '#/components/schemas/Horario'}}
+    Horario:
+      type: object
+      properties:
+        id_horario: {type: integer}
+        id_sede: {type: integer}
+        dia_semana: {type: string}
+        hora_apertura: {type: string}
+        hora_cierre: {type: string}
+    SocioEntrada:
+      type: object
+      required: [tipo_documento, nro_documento, nombre, apellido, email, id_sede_alta]
+      properties:
+        tipo_documento: {type: string, enum: [DNI, PAS, LC, LE]}
+        nro_documento: {type: string}
+        nombre: {type: string}
+        apellido: {type: string}
+        email: {type: string, format: email}
+        telefono: {type: string}
+        domicilio: {type: string}
+        fecha_nacimiento: {type: string, format: date}
+        id_sede_alta: {type: integer}
+    Socio:
+      allOf:
+        - $ref: '#/components/schemas/SocioEntrada'
+        - type: object
+          properties:
+            id_socio: {type: integer}
+            nro_socio: {type: string, example: S-000001}
+            estado: {type: string, enum: [HABILITADO, INHABILITADO, BAJA]}
+            fecha_alta: {type: string, format: date}
+            sede_alta: {type: string}
+            puede_operar: {type: boolean}
+            inhabilitacion_vigente: {type: object, nullable: true}
+            inhabilitaciones: {type: array, items: {type: object}}
+    Autor:
+      type: object
+      required: [nombre, apellido]
+      properties:
+        id_autor: {type: integer, readOnly: true}
+        nombre: {type: string}
+        apellido: {type: string}
+        nacionalidad: {type: string}
+    Editorial:
+      type: object
+      required: [nombre]
+      properties:
+        id_editorial: {type: integer, readOnly: true}
+        nombre: {type: string}
+        pais: {type: string}
+    Categoria:
+      type: object
+      required: [nombre]
+      properties:
+        id_categoria: {type: integer, readOnly: true}
+        nombre: {type: string}
+        descripcion: {type: string}
+    LibroEntrada:
+      type: object
+      required: [isbn, titulo, id_editorial, id_categoria, autores]
+      properties:
+        isbn: {type: string, example: 978-950-07-0000-2}
+        titulo: {type: string}
+        subtitulo: {type: string}
+        id_editorial: {type: integer}
+        id_categoria: {type: integer}
+        autores: {type: array, minItems: 1, items: {type: integer}}
+        anio_edicion: {type: integer}
+        nro_edicion: {type: integer}
+        idioma: {type: string}
+        cantidad_paginas: {type: integer}
+    Libro:
+      type: object
+      properties:
+        id_libro: {type: integer}
+        isbn: {type: string}
+        titulo: {type: string}
+        editorial: {type: string}
+        categoria: {type: string}
+        autores_texto: {type: string}
+        autores: {type: array, items: {$ref: '#/components/schemas/Autor'}}
+    EstadoEjemplar:
+      type: string
+      enum: [DISPONIBLE, RESERVADO, EN_TRANSITO, EN_SEDE_DESTINO, PRESTADO, PENDIENTE_RETORNO,
+             EN_TRANSITO_RETORNO, EN_REPARACION, EXTRAVIADO, BAJA]
+    Ejemplar:
+      type: object
+      properties:
+        id_ejemplar: {type: integer}
+        codigo_inventario: {type: string}
+        id_libro: {type: integer}
+        titulo: {type: string}
+        id_sede_propietaria: {type: integer}
+        sede_propietaria: {type: string}
+        id_sede_actual: {type: integer}
+        sede_actual: {type: string}
+        estado_circulacion: {$ref: '#/components/schemas/EstadoEjemplar'}
+        estado_fisico: {type: string, enum: [BUENO, REGULAR, DANIADO, DESTRUIDO]}
+        historial: {type: array, items: {type: object}}
+    Prestamo:
+      type: object
+      properties:
+        id_prestamo: {type: integer}
+        nro_prestamo: {type: string, example: P-000001}
+        tipo: {type: string, enum: [LOCAL, INTERBIBLIOTECARIO]}
+        estado:
+          type: string
+          enum: [SOLICITADO, EN_PREPARACION, EN_TRANSITO, LISTO_PARA_RETIRO, ACTIVO, VENCIDO, DEVUELTO, RECHAZADO, CANCELADO]
+        id_socio: {type: integer}
+        socio: {type: string}
+        id_ejemplar: {type: integer}
+        codigo_inventario: {type: string}
+        titulo: {type: string}
+        sede_origen: {type: string}
+        sede_destino: {type: string}
+        fecha_solicitud: {type: string}
+        fecha_entrega_socio: {type: string, nullable: true}
+        fecha_vencimiento: {type: string, format: date, nullable: true}
+        devolucion: {$ref: '#/components/schemas/Devolucion'}
+        multas: {type: array, items: {$ref: '#/components/schemas/Multa'}}
+    Devolucion:
+      type: object
+      properties:
+        id_devolucion: {type: integer}
+        id_prestamo: {type: integer}
+        sede_recepcion: {type: string}
+        fecha_hora: {type: string}
+        estado_fisico_devuelto: {type: string}
+        dias_atraso: {type: integer}
+        multas: {type: array, items: {$ref: '#/components/schemas/Multa'}}
+    Multa:
+      type: object
+      properties:
+        id_multa: {type: integer}
+        id_prestamo: {type: integer}
+        motivo: {type: string, enum: [ATRASO, DANIO, EXTRAVIO]}
+        monto: {type: number}
+        estado: {type: string, enum: [PENDIENTE, PAGADA, ANULADA]}
+        fecha_generacion: {type: string, format: date}
+        fecha_pago: {type: string, format: date, nullable: true}
+    Reserva:
+      type: object
+      properties:
+        id_reserva: {type: integer}
+        id_socio: {type: integer}
+        socio: {type: string}
+        id_libro: {type: integer}
+        titulo: {type: string}
+        sede_retiro: {type: string}
+        id_ejemplar_asignado: {type: integer, nullable: true}
+        estado: {type: string, enum: [PENDIENTE, ASIGNADA, CUMPLIDA, CANCELADA, EXPIRADA]}
+        fecha_reserva: {type: string}
+        fecha_expiracion: {type: string, nullable: true}
+    Remito:
+      type: object
+      properties:
+        id_remito: {type: integer}
+        nro_remito: {type: string, example: R-000001}
+        tipo: {type: string, enum: [ENVIO, RETORNO]}
+        sede_origen: {type: string}
+        sede_destino: {type: string}
+        estado_actual:
+          type: string
+          enum: [GENERADO, EMPAQUETADO, DESPACHADO, ARRIBADO, RECIBIDO_CONFORME, RECIBIDO_CON_INCIDENCIAS, EXTRAVIADO, ANULADO]
+        fecha_emision: {type: string}
+        fecha_despacho: {type: string, nullable: true}
+        fecha_recepcion: {type: string, nullable: true}
+        cantidad_ejemplares: {type: integer}
+        detalles: {type: array, items: {$ref: '#/components/schemas/DetalleRemito'}}
+        historial: {type: array, items: {$ref: '#/components/schemas/HistorialRemito'}}
+    DetalleRemito:
+      type: object
+      properties:
+        id_detalle: {type: integer}
+        id_ejemplar: {type: integer}
+        codigo_inventario: {type: string}
+        titulo: {type: string}
+        id_prestamo: {type: integer}
+        nro_prestamo: {type: string}
+        estado_recepcion: {type: string, nullable: true, enum: [CONFORME, DANIADO, EXTRAVIADO, DESTRUIDO]}
+        observaciones: {type: string, nullable: true}
+    HistorialRemito:
+      type: object
+      properties:
+        id_historial: {type: integer}
+        estado_anterior: {type: string, nullable: true}
+        estado_nuevo: {type: string}
+        fecha_hora: {type: string}
+        sede: {type: string}
+        empleado: {type: string}
+        observacion: {type: string, nullable: true}
+    Notificacion:
+      type: object
+      properties:
+        id_notificacion: {type: integer}
+        id_socio: {type: integer}
+        socio: {type: string}
+        email: {type: string}
+        tipo: {type: string}
+        canal: {type: string, enum: [EMAIL, SMS]}
+        mensaje: {type: string}
+        fecha_envio: {type: string}
+        estado: {type: string, enum: [PENDIENTE, ENVIADA, FALLIDA]}

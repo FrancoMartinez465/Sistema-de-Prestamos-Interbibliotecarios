@@ -1,0 +1,4 @@
+-r requirements.txt
+# Validación del contrato docs/openapi.yaml en las pruebas
+PyYAML
+openapi-spec-validator

@@ -1,0 +1,349 @@
+@startuml DER_Prestamos_Interbibliotecarios
+' ==========================================================
+' TP Integrador 2026 - Tema 1
+' Sistema de Prestamos Interbibliotecarios - DER (notacion IE)
+' Version implementada. Cambios respecto del DER inicial:
+'  - USUARIO (nuevo): cuenta de acceso 1:1 con EMPLEADO.
+'  - LIBRO_AUTOR: se quito orden_autoria (union pura, decision 18).
+'  - MULTA: 1:N con PRESTAMO, una por motivo (decision 32).
+'  - INHABILITACION_SOCIO: fecha_levantamiento (rehabilitacion).
+'  - NOTIFICACION: mensaje.
+'  - EJEMPLAR: estado PENDIENTE_RETORNO.
+'  - HISTORIAL_ESTADO_EJEMPLAR: id_empleado opcional (procesos automaticos).
+'  - AUTOR: UK (nombre, apellido) para evitar duplicados.
+' ==========================================================
+hide circle
+hide methods
+skinparam linetype ortho
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam roundcorner 6
+skinparam entity {
+  BackgroundColor #FDFDFD
+  BorderColor #444444
+  ArrowColor #444444
+}
+skinparam nodesep 60
+skinparam ranksep 70
+
+' ===================== SEDES Y PERSONAL =====================
+entity "SEDE" as sede {
+  * id_sede : INT <<PK>>
+  --
+  * nombre : VARCHAR(100) <<UK>>
+  * calle : VARCHAR(100)
+  * numero : VARCHAR(10)
+  * localidad : VARCHAR(60)
+  * provincia : VARCHAR(60)
+    codigo_postal : VARCHAR(10)
+  * telefono : VARCHAR(30)
+  * email : VARCHAR(100) <<UK>>
+  * estado : ENUM {ACTIVA, BAJA}
+  * fecha_alta : DATE
+    fecha_baja : DATE
+    motivo_baja : VARCHAR(200)
+}
+
+entity "HORARIO_SEDE" as horario_sede {
+  * id_horario : INT <<PK>>
+  --
+  * id_sede : INT <<FK>>
+  * dia_semana : ENUM {LUN..DOM}
+  * hora_apertura : TIME
+  * hora_cierre : TIME
+  ..
+  UK (id_sede, dia_semana, hora_apertura)
+}
+
+entity "EMPLEADO" as empleado {
+  * id_empleado : INT <<PK>>
+  --
+  * id_sede : INT <<FK>>
+  * legajo : VARCHAR(20) <<UK>>
+  * nombre : VARCHAR(60)
+  * apellido : VARCHAR(60)
+  * rol : ENUM {ADMIN, BIBLIOTECARIO, LOGISTICA}
+  * activo : BOOLEAN
+}
+
+entity "USUARIO «nuevo»" as usuario {
+  * id_usuario : INT <<PK>>
+  --
+  * id_empleado : INT <<FK, UK>>
+  * username : VARCHAR(40) <<UK>>
+  * password_hash : VARCHAR(255)
+  * activo : BOOLEAN
+}
+
+' ===================== SOCIOS =====================
+entity "SOCIO" as socio {
+  * id_socio : INT <<PK>>
+  --
+  * nro_socio : VARCHAR(20) <<UK>>
+  * tipo_documento : ENUM {DNI, PAS, LC, LE}
+  * nro_documento : VARCHAR(20)
+  * nombre : VARCHAR(60)
+  * apellido : VARCHAR(60)
+  * email : VARCHAR(100) <<UK>>
+    telefono : VARCHAR(30)
+    domicilio : VARCHAR(150)
+    fecha_nacimiento : DATE
+  * id_sede_alta : INT <<FK>>
+  * fecha_alta : DATE
+  * estado : ENUM {HABILITADO, INHABILITADO, BAJA}
+  ..
+  UK (tipo_documento, nro_documento)
+}
+
+entity "INHABILITACION_SOCIO" as inhabilitacion {
+  * id_inhabilitacion : INT <<PK>>
+  --
+  * id_socio : INT <<FK>>
+    id_prestamo : INT <<FK>> (nullable)
+  * motivo : ENUM {ATRASO, DANIO, EXTRAVIO, MULTA_IMPAGA, ADMINISTRATIVO}
+  * fecha_desde : DATE
+    fecha_hasta : DATE
+    fecha_levantamiento : DATE «nuevo»
+    observaciones : VARCHAR(255)
+}
+
+' ===================== CATALOGO =====================
+entity "EDITORIAL" as editorial {
+  * id_editorial : INT <<PK>>
+  --
+  * nombre : VARCHAR(100) <<UK>>
+    pais : VARCHAR(60)
+}
+
+entity "CATEGORIA" as categoria {
+  * id_categoria : INT <<PK>>
+  --
+  * nombre : VARCHAR(60) <<UK>>
+    descripcion : VARCHAR(200)
+}
+
+entity "AUTOR" as autor {
+  * id_autor : INT <<PK>>
+  --
+  * nombre : VARCHAR(60)
+  * apellido : VARCHAR(60)
+    nacionalidad : VARCHAR(60)
+  ..
+  UK (nombre, apellido) «nuevo»
+}
+
+entity "LIBRO" as libro {
+  * id_libro : INT <<PK>>
+  --
+  * isbn : VARCHAR(17) <<UK>>
+  * titulo : VARCHAR(200)
+    subtitulo : VARCHAR(200)
+  * id_editorial : INT <<FK>>
+  * id_categoria : INT <<FK>>
+    anio_edicion : SMALLINT
+    nro_edicion : SMALLINT
+    idioma : VARCHAR(30)
+    cantidad_paginas : SMALLINT
+}
+
+entity "LIBRO_AUTOR" as libro_autor {
+  * id_libro : INT <<PK, FK>>
+  * id_autor : INT <<PK, FK>>
+}
+
+entity "EJEMPLAR" as ejemplar {
+  * id_ejemplar : INT <<PK>>
+  --
+  * codigo_inventario : VARCHAR(30) <<UK>>
+  * id_libro : INT <<FK>>
+  * id_sede_propietaria : INT <<FK>>
+  * id_sede_actual : INT <<FK>>
+  * estado_circulacion : ENUM (incluye PENDIENTE_RETORNO)
+  * estado_fisico : ENUM {BUENO, REGULAR, DANIADO, DESTRUIDO}
+  * fecha_ingreso : DATE
+    fecha_baja : DATE
+}
+
+entity "HISTORIAL_ESTADO_EJEMPLAR" as hist_ejemplar {
+  * id_historial : INT <<PK>>
+  --
+  * id_ejemplar : INT <<FK>>
+    estado_anterior : ENUM
+  * estado_nuevo : ENUM
+  * fecha_hora : DATETIME
+  * id_sede : INT <<FK>>
+    id_empleado : INT <<FK>> (nullable)
+    motivo : VARCHAR(255)
+}
+
+' ===================== CIRCULACION =====================
+entity "RESERVA" as reserva {
+  * id_reserva : INT <<PK>>
+  --
+  * id_socio : INT <<FK>>
+  * id_libro : INT <<FK>>
+  * id_sede_retiro : INT <<FK>>
+    id_ejemplar_asignado : INT <<FK>> (nullable)
+  * fecha_reserva : DATETIME
+    fecha_asignacion : DATETIME
+    fecha_expiracion : DATETIME
+  * estado : ENUM {PENDIENTE, ASIGNADA, CUMPLIDA, CANCELADA, EXPIRADA}
+}
+
+entity "PRESTAMO" as prestamo {
+  * id_prestamo : INT <<PK>>
+  --
+  * nro_prestamo : VARCHAR(20) <<UK>>
+  * tipo : ENUM {LOCAL, INTERBIBLIOTECARIO}
+  * id_socio : INT <<FK>>
+  * id_ejemplar : INT <<FK>>
+  * id_sede_origen : INT <<FK>>
+  * id_sede_destino : INT <<FK>>
+    id_reserva : INT <<FK, UK>> (nullable)
+  * id_empleado : INT <<FK>>
+  * fecha_solicitud : DATETIME
+    fecha_entrega_socio : DATETIME
+    fecha_vencimiento : DATE
+  * cantidad_renovaciones : SMALLINT
+  * estado : ENUM (ver ciclo de vida)
+  ..
+  CHECK tipo=LOCAL <=> origen = destino
+  UK parcial: un prestamo abierto por ejemplar
+}
+
+entity "DEVOLUCION" as devolucion {
+  * id_devolucion : INT <<PK>>
+  --
+  * id_prestamo : INT <<FK, UK>>
+  * id_sede_recepcion : INT <<FK>>
+  * id_empleado : INT <<FK>>
+  * fecha_hora : DATETIME
+  * estado_fisico_devuelto : ENUM {BUENO, REGULAR, DANIADO, DESTRUIDO}
+  * dias_atraso : SMALLINT
+    observaciones : VARCHAR(255)
+}
+
+entity "MULTA" as multa {
+  * id_multa : INT <<PK>>
+  --
+  * id_prestamo : INT <<FK>>
+  * motivo : ENUM {ATRASO, DANIO, EXTRAVIO}
+  * monto : DECIMAL(10,2)
+  * fecha_generacion : DATE
+  * estado : ENUM {PENDIENTE, PAGADA, ANULADA}
+    fecha_pago : DATE
+  ..
+  UK (id_prestamo, motivo) «nuevo»
+}
+
+' ===================== LOGISTICA =====================
+entity "REMITO" as remito {
+  * id_remito : INT <<PK>>
+  --
+  * nro_remito : VARCHAR(20) <<UK>>
+  * tipo : ENUM {ENVIO, RETORNO}
+  * id_sede_origen : INT <<FK>>
+  * id_sede_destino : INT <<FK>>
+  * fecha_emision : DATETIME
+    fecha_despacho : DATETIME
+    fecha_recepcion : DATETIME
+  * estado_actual : ENUM (ver ciclo de vida)
+    transportista : VARCHAR(100)
+    observaciones : VARCHAR(255)
+  ..
+  CHECK origen <> destino
+}
+
+entity "DETALLE_REMITO" as detalle_remito {
+  * id_detalle : INT <<PK>>
+  --
+  * id_remito : INT <<FK>>
+  * id_ejemplar : INT <<FK>>
+  * id_prestamo : INT <<FK>>
+    estado_recepcion : ENUM {CONFORME, DANIADO, EXTRAVIADO, DESTRUIDO}
+    observaciones : VARCHAR(255)
+  ..
+  UK (id_remito, id_ejemplar)
+}
+
+entity "HISTORIAL_ESTADO_REMITO" as hist_remito {
+  * id_historial : INT <<PK>>
+  --
+  * id_remito : INT <<FK>>
+    estado_anterior : ENUM
+  * estado_nuevo : ENUM
+  * fecha_hora : DATETIME
+  * id_sede : INT <<FK>>
+  * id_empleado : INT <<FK>>
+    observacion : VARCHAR(255)
+}
+
+' ===================== NOTIFICACIONES =====================
+entity "NOTIFICACION" as notificacion {
+  * id_notificacion : INT <<PK>>
+  --
+  * id_socio : INT <<FK>>
+    id_prestamo : INT <<FK>> (nullable)
+    id_reserva : INT <<FK>> (nullable)
+  * tipo : ENUM {VENCIMIENTO_PROXIMO, VENCIDO, RESERVA_DISPONIBLE, LISTO_PARA_RETIRO, MULTA}
+  * canal : ENUM {EMAIL, SMS}
+  * mensaje : TEXT «nuevo»
+  * fecha_envio : DATETIME
+  * estado : ENUM {PENDIENTE, ENVIADA, FALLIDA}
+}
+
+' ===================== RELACIONES =====================
+' --- Sede
+sede ||--o{ horario_sede : "atiende en"
+sede ||--o{ empleado : "emplea"
+sede ||--o{ socio : "da de alta"
+sede ||--o{ ejemplar : "es propietaria de"
+sede ||--o{ ejemplar : "ubica fisicamente"
+empleado ||--o| usuario : "accede con"
+
+' --- Socio
+socio ||--o{ inhabilitacion : "sufre"
+socio ||--o{ reserva : "realiza"
+socio ||--o{ prestamo : "solicita"
+socio ||--o{ notificacion : "recibe"
+
+' --- Catalogo
+editorial ||--o{ libro : "publica"
+categoria ||--o{ libro : "clasifica"
+libro ||--|{ libro_autor : "escrito por"
+autor ||--o{ libro_autor : "escribe"
+libro ||--o{ ejemplar : "tiene copias"
+ejemplar ||--o{ hist_ejemplar : "registra estados"
+sede ||--o{ hist_ejemplar : "ocurre en"
+empleado |o--o{ hist_ejemplar : "registra"
+
+' --- Reservas
+libro ||--o{ reserva : "es reservado"
+sede ||--o{ reserva : "sede de retiro"
+ejemplar |o--o{ reserva : "asignado a"
+reserva |o--o| prestamo : "se concreta en"
+
+' --- Prestamos
+ejemplar ||--o{ prestamo : "es prestado en"
+sede ||--o{ prestamo : "origen"
+sede ||--o{ prestamo : "destino"
+empleado ||--o{ prestamo : "registra"
+prestamo ||--o| devolucion : "finaliza con"
+sede ||--o{ devolucion : "recibe"
+empleado ||--o{ devolucion : "registra"
+prestamo ||--o{ multa : "genera"
+prestamo |o--o{ inhabilitacion : "motiva"
+prestamo |o--o{ notificacion : "notifica"
+reserva |o--o{ notificacion : "notifica"
+
+' --- Logistica
+sede ||--o{ remito : "origen"
+sede ||--o{ remito : "destino"
+remito ||--|{ detalle_remito : "contiene"
+ejemplar ||--o{ detalle_remito : "viaja en"
+prestamo ||--o{ detalle_remito : "justifica traslado"
+remito ||--|{ hist_remito : "traza estados"
+empleado ||--o{ hist_remito : "registra"
+sede ||--o{ hist_remito : "ocurre en"
+
+@enduml

@@ -1,0 +1,2528 @@
+{
+  "info": {
+    "name": "Préstamos Interbibliotecarios - Pruebas manuales",
+    "description": "Ejecutar en orden sobre una base recién cargada (python -m database.inicializar --reiniciar --datos-prueba). Postman guarda la cookie de sesión automáticamente; cada carpeta empieza con un login. Los identificadores creados se guardan en las variables de la colección.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 · Sin sesión",
+      "item": [
+        {
+          "name": "Listar sedes sin sesión → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Código SESION_REQUERIDA', () => pm.expect(pm.response.json().error.codigo).to.eql('SESION_REQUERIDA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/sedes"
+          }
+        },
+        {
+          "name": "Login con contraseña incorrecta → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Código CREDENCIALES_INVALIDAS', () => pm.expect(pm.response.json().error.codigo).to.eql('CREDENCIALES_INVALIDAS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"incorrecta\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "01 · Administrador",
+      "item": [
+        {
+          "name": "Iniciar sesión como admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"admin\"', () => pm.expect(pm.response.json().username).to.eql(\"admin\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Usuario de la sesión (no expone la contraseña)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('rol = \"ADMIN\"', () => pm.expect(pm.response.json().rol).to.eql(\"ADMIN\"));",
+                  "pm.test('No incluye password_hash', () => pm.expect(pm.response.json()).to.not.have.property('password_hash'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/auth/me"
+          }
+        },
+        {
+          "name": "Crear sede Oeste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('estado = \"ACTIVA\"', () => pm.expect(pm.response.json().estado).to.eql(\"ACTIVA\"));",
+                  "pm.collectionVariables.set('id_sede_oeste', pm.response.json().id_sede);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Oeste\",\n  \"calle\": \"Av. Fuerza Aérea\",\n  \"numero\": \"3000\",\n  \"localidad\": \"Córdoba\",\n  \"provincia\": \"Córdoba\",\n  \"codigo_postal\": \"5010\",\n  \"telefono\": \"0351-4990000\",\n  \"email\": \"oeste@bibliotecas-red.org\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear sede con nombre repetido → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código REGISTRO_DUPLICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('REGISTRO_DUPLICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Oeste\",\n  \"calle\": \"Otra\",\n  \"numero\": \"1\",\n  \"localidad\": \"Córdoba\",\n  \"provincia\": \"Córdoba\",\n  \"telefono\": \"0351-0000000\",\n  \"email\": \"otra@bibliotecas-red.org\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear sede con datos incompletos → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código CAMPOS_OBLIGATORIOS', () => pm.expect(pm.response.json().error.codigo).to.eql('CAMPOS_OBLIGATORIOS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Incompleta\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Agregar horario a Oeste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('length = 1', () => pm.expect(pm.response.json().length).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes/{{id_sede_oeste}}/horarios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dia_semana\": \"LUN\",\n  \"hora_apertura\": \"09:00\",\n  \"hora_cierre\": \"18:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Horario con cierre antes de apertura → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código HORARIO_INVALIDO', () => pm.expect(pm.response.json().error.codigo).to.eql('HORARIO_INVALIDO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes/{{id_sede_oeste}}/horarios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dia_semana\": \"MAR\",\n  \"hora_apertura\": \"18:00\",\n  \"hora_cierre\": \"09:00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear empleado y usuario bib_oeste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('username = \"bib_oeste\"', () => pm.expect(pm.response.json().username).to.eql(\"bib_oeste\"));",
+                  "pm.collectionVariables.set('id_empleado_oeste', pm.response.json().id_empleado);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/usuarios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"legajo\": \"L-100\",\n  \"nombre\": \"Sofía\",\n  \"apellido\": \"Prueba\",\n  \"rol\": \"BIBLIOTECARIO\",\n  \"id_sede\": {{id_sede_oeste}},\n  \"username\": \"bib_oeste\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear usuario con username repetido → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código REGISTRO_DUPLICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('REGISTRO_DUPLICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/usuarios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"legajo\": \"L-101\",\n  \"nombre\": \"Otro\",\n  \"apellido\": \"Prueba\",\n  \"rol\": \"LOGISTICA\",\n  \"id_sede\": 1,\n  \"username\": \"bib_oeste\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Desactivar el propio usuario → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código NO_PUEDE_DESACTIVARSE', () => pm.expect(pm.response.json().error.codigo).to.eql('NO_PUEDE_DESACTIVARSE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/usuarios/1",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activo\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear autor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('id_autor_nuevo', pm.response.json().id_autor);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/autores",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nombre\": \"Alfonsina\",\n  \"apellido\": \"Storni\",\n  \"nacionalidad\": \"Argentina\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear libro",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('isbn = \"9789870000016\"', () => pm.expect(pm.response.json().isbn).to.eql(\"9789870000016\"));",
+                  "pm.collectionVariables.set('id_libro_nuevo', pm.response.json().id_libro);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/libros",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"978-987-00-0001-6\",\n  \"titulo\": \"Poesía completa\",\n  \"id_editorial\": 1,\n  \"id_categoria\": 1,\n  \"autores\": [{{id_autor_nuevo}}],\n  \"anio_edicion\": 1938,\n  \"idioma\": \"Español\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Libro con el mismo ISBN escrito sin guiones → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código REGISTRO_DUPLICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('REGISTRO_DUPLICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/libros",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"9789870000016\",\n  \"titulo\": \"Otra edición\",\n  \"id_editorial\": 1,\n  \"id_categoria\": 1,\n  \"autores\": [{{id_autor_nuevo}}]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Libro sin autores → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código CAMPOS_OBLIGATORIOS', () => pm.expect(pm.response.json().error.codigo).to.eql('CAMPOS_OBLIGATORIOS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/libros",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isbn\": \"9789870000023\",\n  \"titulo\": \"Sin autor\",\n  \"id_editorial\": 1,\n  \"id_categoria\": 1,\n  \"autores\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Crear ejemplar en Oeste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('estado_circulacion = \"DISPONIBLE\"', () => pm.expect(pm.response.json().estado_circulacion).to.eql(\"DISPONIBLE\"));",
+                  "pm.collectionVariables.set('id_ejemplar_oeste', pm.response.json().id_ejemplar);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/ejemplares",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo_inventario\": \"OES-001-1\",\n  \"id_libro\": {{id_libro_nuevo}},\n  \"id_sede_propietaria\": {{id_sede_oeste}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Ejemplar con código repetido (en minúsculas) → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código REGISTRO_DUPLICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('REGISTRO_DUPLICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/ejemplares",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo_inventario\": \"oes-001-1\",\n  \"id_libro\": {{id_libro_nuevo}},\n  \"id_sede_propietaria\": {{id_sede_oeste}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Registrar un préstamo siendo admin → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código ROL_SIN_PERMISO', () => pm.expect(pm.response.json().error.codigo).to.eql('ROL_SIN_PERMISO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dar de baja la sede Oeste",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado = \"BAJA\"', () => pm.expect(pm.response.json().estado).to.eql(\"BAJA\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes/{{id_sede_oeste}}/baja",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Cierre por obras\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Ejemplar nuevo en sede de baja → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código SEDE_DADA_DE_BAJA', () => pm.expect(pm.response.json().error.codigo).to.eql('SEDE_DADA_DE_BAJA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/ejemplares",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"codigo_inventario\": \"OES-001-2\",\n  \"id_libro\": {{id_libro_nuevo}},\n  \"id_sede_propietaria\": {{id_sede_oeste}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dar de baja una sede con préstamos en curso → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código SEDE_CON_OPERACIONES_ABIERTAS', () => pm.expect(pm.response.json().error.codigo).to.eql('SEDE_CON_OPERACIONES_ABIERTAS'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/sedes/2/baja",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motivo\": \"Prueba\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reporte 1: préstamos activos y en tránsito",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('total_ejemplares_en_transito = 1', () => pm.expect(pm.response.json().total_ejemplares_en_transito).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/reportes/prestamos-activos"
+          }
+        },
+        {
+          "name": "Reporte 2: vencidos y multas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('multas_pendiente = 20000', () => pm.expect(pm.response.json().multas_pendiente).to.eql(20000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/reportes/vencidos-multas"
+          }
+        },
+        {
+          "name": "Reporte 3: envíos e incidencias",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/reportes/envios-incidencias"
+          }
+        },
+        {
+          "name": "Reporte 4: movimiento entre sedes",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/reportes/movimiento-sedes"
+          }
+        },
+        {
+          "name": "Disponibilidad de Rayuela por sede",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('length = 3', () => pm.expect(pm.response.json().length).to.eql(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/disponibilidad?id_libro=1"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Bibliotecario Norte: préstamos y reservas",
+      "item": [
+        {
+          "name": "Iniciar sesión como bib_norte",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"bib_norte\"', () => pm.expect(pm.response.json().username).to.eql(\"bib_norte\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"bib_norte\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Dar de alta un socio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('puede_operar = true', () => pm.expect(pm.response.json().puede_operar).to.eql(true));",
+                  "pm.collectionVariables.set('id_socio_nuevo', pm.response.json().id_socio);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/socios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_documento\": \"DNI\",\n  \"nro_documento\": \"45000111\",\n  \"nombre\": \"Valeria\",\n  \"apellido\": \"Prueba\",\n  \"email\": \"valeria.prueba@correo.com\",\n  \"telefono\": \"3515550000\",\n  \"id_sede_alta\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Socio con documento repetido → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código REGISTRO_DUPLICADO', () => pm.expect(pm.response.json().error.codigo).to.eql('REGISTRO_DUPLICADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/socios",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo_documento\": \"DNI\",\n  \"nro_documento\": \"45000111\",\n  \"nombre\": \"Otra\",\n  \"apellido\": \"Persona\",\n  \"email\": \"otra.persona@correo.com\",\n  \"id_sede_alta\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Préstamo a socia inhabilitada (Carla Gómez) → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código SOCIO_INHABILITADO', () => pm.expect(pm.response.json().error.codigo).to.eql('SOCIO_INHABILITADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": 3,\n  \"id_ejemplar\": 19\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Préstamo de un ejemplar ya prestado → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código EJEMPLAR_NO_DISPONIBLE', () => pm.expect(pm.response.json().error.codigo).to.eql('EJEMPLAR_NO_DISPONIBLE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": {{id_socio_nuevo}},\n  \"id_ejemplar\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Préstamo con sede de origen que no es la del ejemplar → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código EJEMPLAR_NO_PERTENECE_A_SEDE', () => pm.expect(pm.response.json().error.codigo).to.eql('EJEMPLAR_NO_PERTENECE_A_SEDE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": {{id_socio_nuevo}},\n  \"id_ejemplar\": 19,\n  \"id_sede_origen\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Préstamo hacia una sede dada de baja → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código SEDE_DADA_DE_BAJA', () => pm.expect(pm.response.json().error.codigo).to.eql('SEDE_DADA_DE_BAJA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": {{id_socio_nuevo}},\n  \"id_ejemplar\": 19,\n  \"id_sede_destino\": {{id_sede_oeste}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Préstamo interbibliotecario (libro de Centro, retiro en Norte)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('tipo = \"INTERBIBLIOTECARIO\"', () => pm.expect(pm.response.json().tipo).to.eql(\"INTERBIBLIOTECARIO\"));",
+                  "pm.test('estado = \"SOLICITADO\"', () => pm.expect(pm.response.json().estado).to.eql(\"SOLICITADO\"));",
+                  "pm.collectionVariables.set('id_prestamo_inter', pm.response.json().id_prestamo);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": {{id_socio_nuevo}},\n  \"id_ejemplar\": 19\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Préstamo local entregado en el momento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('tipo = \"LOCAL\"', () => pm.expect(pm.response.json().tipo).to.eql(\"LOCAL\"));",
+                  "pm.test('estado = \"ACTIVO\"', () => pm.expect(pm.response.json().estado).to.eql(\"ACTIVO\"));",
+                  "pm.collectionVariables.set('id_prestamo_local', pm.response.json().id_prestamo);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": 4,\n  \"id_ejemplar\": 3,\n  \"entregar_ahora\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reserva repetida del mismo libro → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código RESERVA_DUPLICADA', () => pm.expect(pm.response.json().error.codigo).to.eql('RESERVA_DUPLICADA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/reservas",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": 1,\n  \"id_libro\": 7\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Reserva con ejemplar disponible (queda asignada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('estado = \"ASIGNADA\"', () => pm.expect(pm.response.json().estado).to.eql(\"ASIGNADA\"));",
+                  "pm.collectionVariables.set('id_reserva_nueva', pm.response.json().id_reserva);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/reservas",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id_socio\": 5,\n  \"id_libro\": 2\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancelar la reserva (libera el ejemplar)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado = \"CANCELADA\"', () => pm.expect(pm.response.json().estado).to.eql(\"CANCELADA\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/reservas/{{id_reserva_nueva}}/cancelar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Generar un remito siendo bibliotecario → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código ROL_SIN_PERMISO', () => pm.expect(pm.response.json().error.codigo).to.eql('ROL_SIN_PERMISO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Ver un reporte de logística → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código ROL_SIN_PERMISO', () => pm.expect(pm.response.json().error.codigo).to.eql('ROL_SIN_PERMISO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/reportes/envios-incidencias"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · Logística Centro: envío",
+      "item": [
+        {
+          "name": "Iniciar sesión como log_centro",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"log_centro\"', () => pm.expect(pm.response.json().username).to.eql(\"log_centro\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"log_centro\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Generar remito de envío a Norte",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('estado_actual = \"GENERADO\"', () => pm.expect(pm.response.json().estado_actual).to.eql(\"GENERADO\"));",
+                  "pm.collectionVariables.set('id_remito_envio', pm.response.json().id_remito);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo\": \"ENVIO\",\n  \"id_sede_destino\": 2,\n  \"prestamos\": [{{id_prestamo_inter}}],\n  \"transportista\": \"Correo interno\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Despachar sin empaquetar → 409 (State)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código TRANSICION_INVALIDA', () => pm.expect(pm.response.json().error.codigo).to.eql('TRANSICION_INVALIDA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/despachar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Empaquetar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_actual = \"EMPAQUETADO\"', () => pm.expect(pm.response.json().estado_actual).to.eql(\"EMPAQUETADO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/empaquetar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Despachar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_actual = \"DESPACHADO\"', () => pm.expect(pm.response.json().estado_actual).to.eql(\"DESPACHADO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/despachar",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"observacion\": \"Caja 1 de 1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Registrar el arribo desde la sede de origen → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código SEDE_INCORRECTA', () => pm.expect(pm.response.json().error.codigo).to.eql('SEDE_INCORRECTA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/arribar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · Logística Norte: recepción",
+      "item": [
+        {
+          "name": "Iniciar sesión como log_norte",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"log_norte\"', () => pm.expect(pm.response.json().username).to.eql(\"log_norte\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"log_norte\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Registrar arribo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_actual = \"ARRIBADO\"', () => pm.expect(pm.response.json().estado_actual).to.eql(\"ARRIBADO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/arribar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Recibir (todo conforme)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_actual = \"RECIBIDO_CONFORME\"', () => pm.expect(pm.response.json().estado_actual).to.eql(\"RECIBIDO_CONFORME\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/recibir",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recepciones\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Anular un remito ya recibido → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código SEDE_INCORRECTA', () => pm.expect(pm.response.json().error.codigo).to.eql('SEDE_INCORRECTA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/anular",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Historial del remito (5 pasos)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('length = 5', () => pm.expect(pm.response.json().length).to.eql(5));",
+                  "pm.test('[2].observacion = \"Caja 1 de 1\"', () => pm.expect(pm.response.json()[2].observacion).to.eql(\"Caja 1 de 1\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/remitos/{{id_remito_envio}}/historial"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · Bibliotecario Norte: entrega y devolución",
+      "item": [
+        {
+          "name": "Iniciar sesión como bib_norte",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"bib_norte\"', () => pm.expect(pm.response.json().username).to.eql(\"bib_norte\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"bib_norte\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "El préstamo quedó listo para retirar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado = \"LISTO_PARA_RETIRO\"', () => pm.expect(pm.response.json().estado).to.eql(\"LISTO_PARA_RETIRO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/prestamos/{{id_prestamo_inter}}"
+          }
+        },
+        {
+          "name": "El socio fue notificado (Observer)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('[0].tipo = \"LISTO_PARA_RETIRO\"', () => pm.expect(pm.response.json()[0].tipo).to.eql(\"LISTO_PARA_RETIRO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/notificaciones?id_socio={{id_socio_nuevo}}"
+          }
+        },
+        {
+          "name": "Entregar al socio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado = \"ACTIVO\"', () => pm.expect(pm.response.json().estado).to.eql(\"ACTIVO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos/{{id_prestamo_inter}}/entregar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Devolución con daño (Strategy: multa por daño)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('dias_atraso = 0', () => pm.expect(pm.response.json().dias_atraso).to.eql(0));",
+                  "pm.test('multas[0].motivo = \"DANIO\"', () => pm.expect(pm.response.json().multas[0].motivo).to.eql(\"DANIO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos/{{id_prestamo_inter}}/devolucion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado_fisico_devuelto\": \"DANIADO\",\n  \"observaciones\": \"Tapa doblada\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "El ejemplar quedó pendiente de retorno a Centro",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_circulacion = \"PENDIENTE_RETORNO\"', () => pm.expect(pm.response.json().estado_circulacion).to.eql(\"PENDIENTE_RETORNO\"));",
+                  "pm.test('sede_actual = \"Norte\"', () => pm.expect(pm.response.json().sede_actual).to.eql(\"Norte\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/ejemplares/19"
+          }
+        },
+        {
+          "name": "Devolución del préstamo local, en buen estado (sin multas)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.test('multas.length = 0', () => pm.expect(pm.response.json().multas.length).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/prestamos/{{id_prestamo_local}}/devolucion",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"estado_fisico_devuelto\": \"BUENO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Multas del socio",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('[0].monto = 8000', () => pm.expect(pm.response.json()[0].monto).to.eql(8000));",
+                  "pm.collectionVariables.set('id_multa_nueva', pm.response.json()[0].id_multa);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/multas?id_socio={{id_socio_nuevo}}"
+          }
+        },
+        {
+          "name": "Registrar el pago",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado = \"PAGADA\"', () => pm.expect(pm.response.json().estado).to.eql(\"PAGADA\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/multas/{{id_multa_nueva}}/pagar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Pagar dos veces la misma multa → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 409', () => pm.response.to.have.status(409));",
+                  "pm.test('Código MULTA_NO_PENDIENTE', () => pm.expect(pm.response.json().error.codigo).to.eql('MULTA_NO_PENDIENTE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/multas/{{id_multa_nueva}}/pagar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Procesar vencimientos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/vencimientos/procesar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 · Logística Norte: retorno a Centro",
+      "item": [
+        {
+          "name": "Iniciar sesión como log_norte",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"log_norte\"', () => pm.expect(pm.response.json().username).to.eql(\"log_norte\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"log_norte\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Generar remito de retorno",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('id_remito_retorno', pm.response.json().id_remito);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tipo\": \"RETORNO\",\n  \"id_sede_destino\": 1,\n  \"ejemplares\": [19]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Empaquetar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_retorno}}/empaquetar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Despachar",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_retorno}}/despachar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 · Logística Centro: recibe el retorno",
+      "item": [
+        {
+          "name": "Iniciar sesión como log_centro",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('username = \"log_centro\"', () => pm.expect(pm.response.json().username).to.eql(\"log_centro\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"log_centro\",\n  \"password\": \"{{clave}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Registrar arribo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_retorno}}/arribar",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Recibir",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_actual = \"RECIBIDO_CONFORME\"', () => pm.expect(pm.response.json().estado_actual).to.eql(\"RECIBIDO_CONFORME\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos/{{id_remito_retorno}}/recibir",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recepciones\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "El ejemplar volvió dañado: queda en reparación en Centro",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('estado_circulacion = \"EN_REPARACION\"', () => pm.expect(pm.response.json().estado_circulacion).to.eql(\"EN_REPARACION\"));",
+                  "pm.test('sede_actual = \"Centro\"', () => pm.expect(pm.response.json().sede_actual).to.eql(\"Centro\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/ejemplares/19"
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 · Seguridad",
+      "item": [
+        {
+          "name": "Intento de inyección SQL en la búsqueda (no devuelve nada)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 200', () => pm.response.to.have.status(200));",
+                  "pm.test('length = 0', () => pm.expect(pm.response.json().length).to.eql(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/socios?texto=%27%20OR%20%271%27%3D%271"
+          }
+        },
+        {
+          "name": "JSON mal formado → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Código JSON_INVALIDO', () => pm.expect(pm.response.json().error.codigo).to.eql('JSON_INVALIDO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/remitos",
+            "body": {
+              "mode": "raw",
+              "raw": "{roto",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Método no permitido → 405",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 405', () => pm.response.to.have.status(405));",
+                  "pm.test('Código METODO_NO_PERMITIDO', () => pm.expect(pm.response.json().error.codigo).to.eql('METODO_NO_PERMITIDO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base}}/sedes"
+          }
+        },
+        {
+          "name": "Ruta inexistente → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Código RECURSO_INEXISTENTE', () => pm.expect(pm.response.json().error.codigo).to.eql('RECURSO_INEXISTENTE'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/no-existe"
+          }
+        },
+        {
+          "name": "Registro inexistente → 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Código SOCIO_NO_ENCONTRADO', () => pm.expect(pm.response.json().error.codigo).to.eql('SOCIO_NO_ENCONTRADO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/socios/99999"
+          }
+        },
+        {
+          "name": "Usuarios siendo logística → 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Código ROL_SIN_PERMISO', () => pm.expect(pm.response.json().error.codigo).to.eql('ROL_SIN_PERMISO'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/usuarios"
+          }
+        },
+        {
+          "name": "Cerrar sesión",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 204', () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{base}}/auth/logout",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Después de cerrar sesión → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Responde 401', () => pm.response.to.have.status(401));",
+                  "pm.test('Código SESION_REQUERIDA', () => pm.expect(pm.response.json().error.codigo).to.eql('SESION_REQUERIDA'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base}}/auth/me"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "base",
+      "value": "http://localhost:5000/api"
+    },
+    {
+      "key": "clave",
+      "value": "biblioteca123"
+    },
+    {
+      "key": "id_autor_nuevo",
+      "value": ""
+    },
+    {
+      "key": "id_ejemplar_oeste",
+      "value": ""
+    },
+    {
+      "key": "id_empleado_oeste",
+      "value": ""
+    },
+    {
+      "key": "id_libro_nuevo",
+      "value": ""
+    },
+    {
+      "key": "id_multa_nueva",
+      "value": ""
+    },
+    {
+      "key": "id_prestamo_inter",
+      "value": ""
+    },
+    {
+      "key": "id_prestamo_local",
+      "value": ""
+    },
+    {
+      "key": "id_remito_envio",
+      "value": ""
+    },
+    {
+      "key": "id_remito_retorno",
+      "value": ""
+    },
+    {
+      "key": "id_reserva_nueva",
+      "value": ""
+    },
+    {
+      "key": "id_sede_oeste",
+      "value": ""
+    },
+    {
+      "key": "id_socio_nuevo",
+      "value": ""
+    }
+  ]
+}
